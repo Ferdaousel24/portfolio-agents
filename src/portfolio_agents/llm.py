@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import time
 from typing import Callable, Protocol, TypeVar
 
 from pydantic import BaseModel
@@ -42,6 +44,22 @@ class GroqLLM:
         self.name = f"groq · {model}"
         self.on_usage = on_usage
 
+    @staticmethod
+    def _invoke(runnable, prompt, max_wait: float = 30.0):
+        """Free Groq quotas count tokens per minute: on a rate limit, wait as asked, then retry once."""
+        try:
+            return runnable.invoke(prompt)
+        except Exception as error:
+            text = str(error)
+            if "rate limit" not in text.lower() and "429" not in text:
+                raise
+            found = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", text)
+            wait = (int(found[1] or 0) * 60 + float(found[2]) + 1) if found else 20.0
+            if wait > max_wait:
+                raise
+            time.sleep(wait)
+            return runnable.invoke(prompt)
+
     def structured(self, system: str, user: str, schema: type[T], step: str) -> T:
         messages = [("system", system), ("user", user)]
         last_error: object = None
@@ -52,7 +70,7 @@ class GroqLLM:
                            f"{schema.model_json_schema()}"), ("user", user)]
             for _ in range(2):  # one retry when the answer does not parse
                 try:
-                    out = runnable.invoke(prompt)
+                    out = self._invoke(runnable, prompt)
                 except Exception as error:
                     text = str(error)
                     if method == "json_schema" and ("response_format" in text or "json_schema" in text):
