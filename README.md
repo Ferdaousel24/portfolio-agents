@@ -18,28 +18,62 @@ graph TD
 
 A supervisor sits at the centre. It picks one agent at a time, and every agent hands control back to it.
 
-| Agent | Role | Tools |
+| Agent | Role | LangChain tools |
 |---|---|---|
-| `team_supervisor` | Picks the next agent and gives a one-sentence reason | none (structured output) |
-| `read_portfolio_agent` | Loads and validates the portfolio file, then computes the allocation | `read_portfolio`, `portfolio_summary` |
-| `search_agent` | Gets prices, computes performance, plans and runs web searches | `get_market_prices` (Yahoo Finance), `portfolio_performance`, Tavily search |
-| `doc_writer_agent` | Writes the commentary and recommendations, has them verified, revises once | none: it only gets a fact sheet and numbered sources |
+| `team_supervisor` | Oversees and orchestrates the three agents: picks the next one depending on the user's query, with a one-sentence reason | none (structured output) |
+| `read_portfolio_agent` | Reads the portfolio from the given path, validates it and computes the allocation | `read_portfolio`, `portfolio_summary` |
+| `search_agent` | Retrieves relevant websites: plans its searches, gets prices and computes performance | `tavily_tool` (LangChain's pre-built Tavily tool, `langchain-tavily`), `get_market_prices` (Yahoo Finance), `portfolio_performance` |
+| `doc_writer_agent` | Writes the detailed report with the required outline, has it verified, revises once | none: it only gets a fact sheet and numbered sources |
 
-The model is `openai/gpt-oss-120b` on Groq. **Mock mode** swaps the model, the search and the prices for fakes, so the whole graph runs offline without any key.
+The tools are LangChain tools (`tools.py`, `@tool`). The model is `openai/gpt-oss-120b` on Groq through LangChain (`ChatGroq`, `llm.py`). **Mock mode** swaps the model, `tavily_tool` and the prices for fakes with the same interface, so the whole graph runs offline without any key.
 
-### How the agents coordinate
+## Assignment criteria
 
-The agents never call each other. They share one **graph state** (`graph.py`, `AgentState`): each node reads what it needs and returns only what it adds (`summary`, `performance`, `sources`, `report`, ...).
+### 1. The role and interaction of the agents
 
-### How decisions are made: the model proposes, the code verifies
+Each agent has one job and its own tools (see the table above). The agents never call each other: every interaction goes through `team_supervisor`. The path depends on the user's query:
 
-- **Routing.** The supervisor's choice goes through guards: no writer before the portfolio and the research, never the same agent twice, at most 6 decisions. If the model's answer can't be used, rule-based routing takes over. Every correction shows up in the timeline.
-- **Searches.** The search agent's model proposes its own queries. The code dates them, removes duplicates, caps them at 6 and makes sure they cover the market, the macro economy, the largest positions, the weakest stock and any sector above 40%. News older than six months is dropped.
+- **Full report:** supervisor → `read_portfolio_agent` → supervisor → `search_agent` → supervisor → `doc_writer_agent` → supervisor → FINISH.
+- **Market question** ("What is happening in the energy sector?"): supervisor → `search_agent` → supervisor → FINISH.
+- **Invalid portfolio:** supervisor → `read_portfolio_agent` (rejects the file and lists every problem) → supervisor → FINISH, with no report.
+
+### 2. Communication and coordination
+
+The agents communicate through a **shared graph state** (`AgentState` in `graph.py`), not through free-form chat. Each node reads what it needs and returns only what it adds.
+
+| State field | Written by | Read by |
+|---|---|---|
+| `request`, `portfolio_path`, `wants_report` | the user | supervisor, all agents |
+| `summary` | `read_portfolio_agent` | `search_agent`, `doc_writer_agent` |
+| `performance`, `sources`, `research_notes` | `search_agent` | `doc_writer_agent`, result |
+| `report` | `doc_writer_agent` | supervisor (the work is done) |
+| `next`, `reason`, `iterations` | supervisor | the graph's conditional edge |
+| `steps`, `errors` | every node (appended) | supervisor, interface |
+
+**Coordination** is centralised in the graph: one edge from START to the supervisor, a conditional edge from the supervisor to the chosen agent (or END), and an edge from every agent back to the supervisor. Every step is also published as an event and streamed to the web interface (Server-Sent Events), so the coordination can be watched live.
+
+### 3. Decision-making strategies
+
+The common principle is that **the model proposes and the code verifies**.
+
+- **Routing.** The supervisor's model reads a summary of the state and returns `{next, reason}`. Guards then correct impossible choices: no writer before the portfolio and the research, never the same agent twice, at most 6 decisions. If the model's answer can't be used, rule-based routing takes over. Every correction shows up in the timeline.
+- **Searches.** The search agent's model proposes its own queries, each with a reason. The code dates them, removes duplicates, caps them at 6 and makes sure they cover the market, the macro economy, the largest positions, the weakest stock and any sector above 40%. News older than six months is dropped.
 - **Verification.** The writer never computes a number. Every sentence is checked (`verify.py`): figures must exist in the data or in a cited source, best and worst performers must be named correctly, there must be no invented thresholds or averages, counts must be right, the tone must match the computed concentration level, and every `[n]` citation must point to a real source. The writer gets **one revision**. Anything still wrong is removed, and Python fills in any section that ends up empty.
 
-### Report structure
+### 4. Practical benefits of a multi-agent architecture in finance
 
-1. Introduction on market landscape (cited) · 2. Portfolio Overview · 3. Investment Strategy · 4. Performance Analysis · 5. Recommendations (3 to 5) · 6. Conclusion · 7. References (only the sources actually cited), followed by a "not financial advice" disclaimer. The tables come from Python and the commentary from the model.
+- **Facts kept apart from language.** Calculations are deterministic Python tools, and the model only chooses and explains. In finance, an invented figure is worse than no figure.
+- **Traceability.** Each decision has a reason, each search has a reason and each market claim has a source, so a reader can audit how the report was produced.
+- **Specialisation.** Each agent has a short prompt and only the tools it needs. That is easier to test and improve than one large prompt that does everything.
+- **Control points.** Because the work passes through a supervisor and a verification step, rules can be enforced between agents.
+- **Resilience.** Failures stay local: an unavailable price is reported as unavailable (never estimated), and each model step has a fallback.
+- **Extensibility.** A new specialist (risk, ESG, tax) is one more node connected to the supervisor.
+
+The cost is real too: more model calls, more latency and more code than a single prompt.
+
+## Report structure
+
+The outline required by the assignment: **Introduction on market landscape** (cited) · **Portfolio Overview** · **Investment Strategy** · **Performance Analysis** · **Recommendations** (3 to 5) · **Conclusion** · **References** (only the sources actually cited), followed by a "not financial advice" disclaimer. The tables come from Python and the commentary from the model.
 
 ## Quick start (Windows PowerShell)
 
@@ -105,8 +139,9 @@ src/portfolio_agents/
   facts.py       fact sheet and concentration level
   portfolio.py   validation and allocation summary
   market.py      Yahoo Finance prices and performance
-  search.py      Tavily search
-  llm.py         Groq structured-output wrapper
+  tools.py       the agents' LangChain tools
+  search.py      tavily_tool (langchain-tavily) and result parsing
+  llm.py         ChatGroq structured output
   mock.py        fake model, prices and news
   runs.py, api.py  background runs and FastAPI + Server-Sent Events
 frontend/        React + TypeScript live interface (Vite)

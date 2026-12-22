@@ -11,6 +11,7 @@ import json
 import re
 from datetime import date, timedelta
 
+from langchain_core.tools import tool
 from pydantic import BaseModel
 
 from .llm import UsageCallback
@@ -40,7 +41,15 @@ def mock_prices(symbols: list[str]) -> dict:
     return quotes
 
 
-def mock_search(query: str) -> list[dict]:
+@tool("tavily_tool")
+def mock_tavily_tool(query: str) -> dict:
+    """Mock of LangChain's Tavily tool: same answer shape, fictional news."""
+    return {"query": query, "results": [
+        {"title": r["title"], "url": r["url"], "content": r["content"], "published_date": r["date"]}
+        for r in _fake_results(query)]}
+
+
+def _fake_results(query: str) -> list[dict]:
     n = _seed(query) % 1000
     today = date.today()
     topic = re.sub(r"\s+\w+ \d{4}$", "", query)
@@ -143,4 +152,4 @@ class MockLLM:
 def mock_services():
     from .services import Services
 
-    return Services(llm=MockLLM(), search=mock_search, prices=mock_prices, mock=True)
+    return Services(llm=MockLLM(), tavily_tool=mock_tavily_tool, prices=mock_prices, mock=True)

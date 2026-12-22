@@ -9,9 +9,7 @@ from datetime import date
 from pydantic import BaseModel, Field
 
 from .llm import LLMError
-from .market import compute_performance
-from .portfolio import PortfolioError, load_portfolio, summarize
-from .search import SearchError, is_recent
+from .search import SearchError, is_recent, parse_results
 from .services import Services
 
 CITATION = re.compile(r"\[(\d+)\]")
@@ -22,16 +20,16 @@ CITATION = re.compile(r"\[(\d+)\]")
 def read_portfolio_node(services: Services):
     def node(state: dict) -> dict:
         path = state["portfolio_path"]
+        tools = services.tools
         services.event("tool", name="read_portfolio", args={"path": path})
-        try:
-            holdings = load_portfolio(path)
-        except PortfolioError as error:
-            services.event("portfolio_invalid", message=str(error), problems=error.problems)
-            detail = "; ".join(error.problems[:5])
+        loaded = tools["read_portfolio"].invoke({"path": path})
+        if not loaded["ok"]:
+            services.event("portfolio_invalid", message=loaded["error"], problems=loaded["problems"])
+            detail = "; ".join(loaded["problems"][:5])
             return {"steps": ["read_portfolio"], "summary": None, "failed": True,
-                    "errors": [f"Portfolio rejected: {error}{' ' + detail if detail else ''}"]}
-        services.event("tool", name="portfolio_summary", args={"holdings": len(holdings)})
-        summary = summarize(holdings)
+                    "errors": [f"Portfolio rejected: {loaded['error']}{' ' + detail if detail else ''}"]}
+        services.event("tool", name="portfolio_summary", args={"path": path})
+        summary = tools["portfolio_summary"].invoke({"path": path})
         services.event("summary", summary={k: summary[k] for k in (
             "total_invested", "security_count", "sector_count", "top_position", "top_sector",
             "top3_weight_pct")}, positions=summary["positions"])
@@ -142,8 +140,9 @@ def _run_searches(services: Services, plan: list[dict]) -> tuple[list[dict], lis
     for index, item in enumerate(plan, start=1):
         services.event("search", index=index, total=len(plan), query=item["query"],
                        reason=item["reason"], added=item.get("added", False))
+        services.event("tool", name="tavily_tool", args={"query": item["query"]})
         try:
-            results = services.search(item["query"])
+            results = parse_results(services.tools["tavily_tool"].invoke({"query": item["query"]}))
         except SearchError as error:
             errors.append(f"Search failed: {error}")
             services.event("notice", level="warning", message=errors[-1])
@@ -178,9 +177,9 @@ def search_node(services: Services):
         if summary:
             symbols = [p["symbol"] for p in summary["positions"]]
             services.event("tool", name="get_market_prices", args={"symbols": symbols})
-            quotes = services.prices(symbols)
+            services.tools["get_market_prices"].invoke({"symbols": symbols})
             services.event("tool", name="portfolio_performance", args={"path": state["portfolio_path"]})
-            performance = compute_performance(summary, quotes, services.today)
+            performance = services.tools["portfolio_performance"].invoke({"path": state["portfolio_path"]})
             update["performance"] = performance
             if performance["unavailable"]:
                 message = f"Price unavailable (not estimated): {', '.join(performance['unavailable'])}."

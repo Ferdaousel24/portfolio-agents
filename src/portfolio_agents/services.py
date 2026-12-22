@@ -7,10 +7,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable
 
+from langchain_core.tools import BaseTool
+
 from .config import Settings
 from .llm import LLM, GroqLLM
 from .market import PriceFetcher, cached, yfinance_fetcher
-from .search import SearchFunction, tavily_search
+from .search import make_tavily_tool
 
 Emit = Callable[..., None]  # emit(event_type, **data)
 
@@ -22,7 +24,7 @@ class Cancelled(Exception):
 @dataclass
 class Services:
     llm: LLM
-    search: SearchFunction
+    tavily_tool: BaseTool  # LangChain's pre-built Tavily tool (or its mock)
     prices: PriceFetcher
     mock: bool = False
     today: date = field(default_factory=date.today)
@@ -31,6 +33,16 @@ class Services:
     emit: Emit = lambda *args, **kwargs: None
     cancel: threading.Event = field(default_factory=threading.Event)
     delay: float = 0.0  # pause between events in mock mode, so the live view can be followed
+
+    _tools: dict | None = None
+
+    @property
+    def tools(self) -> dict[str, BaseTool]:
+        if self._tools is None:
+            from .tools import build_tools
+
+            self._tools = build_tools(self)
+        return self._tools
 
     def event(self, type: str, /, **data) -> None:
         self.check_cancel()
@@ -53,14 +65,14 @@ def build_services(settings: Settings, emit: Emit | None = None, delay: float = 
             holder["services"].emit("llm_call", step=step, tokens=tokens)
 
     if settings.mock:
-        from .mock import MockLLM, mock_prices, mock_search
+        from .mock import MockLLM, mock_prices, mock_tavily_tool
 
-        services = Services(llm=MockLLM(on_usage), search=mock_search, prices=mock_prices,
+        services = Services(llm=MockLLM(on_usage), tavily_tool=mock_tavily_tool, prices=mock_prices,
                             mock=True, delay=delay)
     else:
         services = Services(
             llm=GroqLLM(settings.groq_api_key, settings.groq_model, on_usage),
-            search=tavily_search(settings.tavily_api_key),
+            tavily_tool=make_tavily_tool(settings.tavily_api_key),
             prices=cached(yfinance_fetcher),
         )
     services.max_iterations = settings.max_iterations
