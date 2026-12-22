@@ -1,0 +1,12 @@
+[
+  {"symbol": "AAPL", "sector": "Technology", "quantity": 20, "purchase_price": 172.40, "total_invested": 3448.00, "purchase_date": "2022-06-08"},
+  {"symbol": "V", "sector": "Financials", "quantity": 15, "purchase_price": 221.30, "total_invested": 3319.50, "purchase_date": "2022-10-17"},
+  {"symbol": "UNH", "sector": "Healthcare", "quantity": 7, "purchase_price": 489.90, "total_invested": 3429.30, "purchase_date": "2023-02-21"},
+  {"symbol": "KO", "sector": "Consumer Staples", "quantity": 56, "purchase_price": 59.75, "total_invested": 3346.00, "purchase_date": "2022-08-30"},
+  {"symbol": "CVX", "sector": "Energy", "quantity": 21, "purchase_price": 158.20, "total_invested": 3322.20, "purchase_date": "2023-06-12"},
+  {"symbol": "HD", "sector": "Consumer Discretionary", "quantity": 11, "purchase_price": 298.60, "total_invested": 3284.60, "purchase_date": "2023-03-27"},
+  {"symbol": "HON", "sector": "Industrials", "quantity": 17, "purchase_price": 196.10, "total_invested": 3333.70, "purchase_date": "2023-09-05"},
+  {"symbol": "DUK", "sector": "Utilities", "quantity": 36, "purchase_price": 92.45, "total_invested": 3328.20, "purchase_date": "2024-01-16"},
+  {"symbol": "META", "sector": "Communication Services", "quantity": 9, "purchase_price": 365.80, "total_invested": 3292.20, "purchase_date": "2024-02-06"},
+  {"symbol": "LIN", "sector": "Materials", "quantity": 8, "purchase_price": 410.25, "total_invested": 3282.00, "purchase_date": "2023-11-14"}
+]

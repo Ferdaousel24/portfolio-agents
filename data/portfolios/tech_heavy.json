@@ -1,0 +1,9 @@
+[
+  {"symbol": "NVDA", "sector": "Technology", "quantity": 120, "purchase_price": 45.60, "total_invested": 5472.00, "purchase_date": "2023-05-02"},
+  {"symbol": "MSFT", "sector": "Technology", "quantity": 25, "purchase_price": 325.10, "total_invested": 8127.50, "purchase_date": "2023-07-11"},
+  {"symbol": "AVGO", "sector": "Technology", "quantity": 60, "purchase_price": 88.40, "total_invested": 5304.00, "purchase_date": "2023-09-19"},
+  {"symbol": "MSFT", "sector": "Technology", "quantity": 10, "purchase_price": 402.30, "total_invested": 4023.00, "purchase_date": "2024-03-04"},
+  {"symbol": "CRM", "sector": "Technology", "quantity": 12, "purchase_price": 218.70, "total_invested": 2624.40, "purchase_date": "2023-10-23"},
+  {"symbol": "AMZN", "sector": "Consumer Discretionary", "quantity": 18, "purchase_price": 129.90, "total_invested": 2338.20, "purchase_date": "2023-08-08"},
+  {"symbol": "PFE", "sector": "Healthcare", "quantity": 45, "purchase_price": 33.20, "total_invested": 1494.00, "purchase_date": "2024-04-15"}
+]
